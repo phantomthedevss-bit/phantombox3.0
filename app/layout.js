@@ -20,7 +20,7 @@ export default function RootLayout({ children }) {
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=Space+Grotesk:wght@500;700&display=swap" rel="stylesheet" />
         <meta
           httpEquiv="Content-Security-Policy"
-          content="default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://image.tmdb.org https://via.placeholder.com; media-src 'self' blob:; connect-src 'self' https://api.themoviedb.org https://image.tmdb.org; base-uri 'self'; form-action 'self';"
+          content="default-src 'self'; script-src 'self' 'unsafe-eval' 'unsafe-inline'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: https://image.tmdb.org https://via.placeholder.com; media-src 'self' blob: https://archive.org https://*.archive.org https://*.us.archive.org; connect-src 'self' https://api.themoviedb.org https://image.tmdb.org; base-uri 'self'; form-action 'self';"
         />
       </head>
       <body className="bg-[#050507]">
