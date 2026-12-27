@@ -2,18 +2,23 @@ import { NextResponse } from 'next/server';
 
 export const revalidate = 3600;
 
-// Only include records whose Internet Archive metadata explicitly states
-// a Public Domain Mark 1.0 or CC0 1.0 dedication.
+// Internet Archive items use several explicit public-domain declarations.
+// The legacy Creative Commons public-domain dedication URL is important:
+// many older Prelinger records use it instead of the newer PDM 1.0 URL.
 const APPROVED_LICENSES = new Set([
-  'https://creativecommons.org/publicdomain/mark/1.0/',
-  'http://creativecommons.org/publicdomain/mark/1.0/',
-  'https://creativecommons.org/publicdomain/zero/1.0/',
-  'http://creativecommons.org/publicdomain/zero/1.0/',
+  'https://creativecommons.org/publicdomain/mark/1.0',
+  'http://creativecommons.org/publicdomain/mark/1.0',
+  'https://creativecommons.org/publicdomain/zero/1.0',
+  'http://creativecommons.org/publicdomain/zero/1.0',
+  'https://creativecommons.org/licenses/publicdomain',
+  'http://creativecommons.org/licenses/publicdomain',
 ]);
 
 function normalizeLicense(value) {
   if (Array.isArray(value)) value = value[0];
-  return typeof value === 'string' ? value.trim().toLowerCase() : '';
+  return typeof value === 'string'
+    ? value.trim().toLowerCase().replace(/\\/+$/, '')
+    : '';
 }
 
 function usableMp4(files = []) {
@@ -100,7 +105,11 @@ export async function GET(request) {
           year,
           description,
           license: rawLicense,
-          licenseLabel: rawLicense.includes('/zero/') ? 'CC0 1.0' : 'Public Domain Mark 1.0',
+          licenseLabel: rawLicense.includes('/zero/')
+            ? 'CC0 1.0'
+            : rawLicense.includes('/licenses/publicdomain')
+              ? 'Public Domain Dedication'
+              : 'Public Domain Mark 1.0',
           poster: `https://archive.org/services/img/${encodeURIComponent(identifier)}`,
           streamUrl: `https://archive.org/download/${encodeURIComponent(identifier)}/${encodeURIComponent(video.name)}`,
           archiveUrl: `https://archive.org/details/${encodeURIComponent(identifier)}`,
@@ -112,7 +121,12 @@ export async function GET(request) {
 
     const films = verified.filter(Boolean);
     return NextResponse.json(
-      { films, total: films.length, source: 'Internet Archive', rightsFilter: 'Public Domain Mark 1.0 / CC0 1.0' },
+      {
+        films,
+        total: films.length,
+        source: 'Internet Archive',
+        rightsFilter: 'Public Domain Mark 1.0 / CC0 1.0 / Public Domain Dedication',
+      },
       { headers: { 'Cache-Control': 'public, s-maxage=3600, stale-while-revalidate=86400' } }
     );
   } catch {
