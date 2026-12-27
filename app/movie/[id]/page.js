@@ -32,20 +32,12 @@ export default function MoviePage() {
     async function loadMovie() {
       setLoading(true);
       setError('');
-      const key = process.env.NEXT_PUBLIC_TMDB_API_KEY;
-
-      if (!key) {
-        setError('Movie details are not configured yet. Add NEXT_PUBLIC_TMDB_API_KEY to your deployment environment.');
-        setLoading(false);
-        return;
-      }
-
       try {
-        const url = new URL(`https://api.themoviedb.org/3/movie/${encodeURIComponent(id)}`);
-        url.searchParams.set('api_key', key);
-        url.searchParams.set('append_to_response', 'watch/providers');
-
-        const response = await fetch(url.toString(), { signal: controller.signal });
+        const params = new URLSearchParams({
+          path: `/movie/${encodeURIComponent(id)}`,
+          append_to_response: 'watch/providers',
+        });
+        const response = await fetch(`/api/tmdb?${params.toString()}`, { signal: controller.signal });
         if (!response.ok) throw new Error(response.status === 404 ? 'This title was not found.' : `TMDB returned ${response.status}.`);
 
         const data = await response.json();
