@@ -1,9 +1,11 @@
 'use client';
-import { useState, useEffect } from 'react';
+
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'next/navigation';
+import Link from 'next/link';
 import Navbar from '../../../components/Navbar';
 import Footer from '../../../components/Footer';
-import Link from 'next/link';
+import { useApp } from '../../../context/AppContext';
 
 const IMG = {
   poster: 'https://image.tmdb.org/t/p/w500',
@@ -11,142 +13,227 @@ const IMG = {
   placeholder: 'https://via.placeholder.com/500x750/12121a/71717a?text=No+Image',
 };
 
-const PROVIDERS = [
-  { id:'vidsrc-cc', name:'VidSrc CC', build:(id)=>`https://vidsrc.cc/v2/embed/movie/${id}` },
-  { id:'embed-su', name:'Embed SU', build:(id)=>`https://embed.su/embed/movie/${id}` },
-  { id:'autoembed', name:'AutoEmbed', build:(id)=>`https://autoembed.co/movie/tmdb/${id}` },
-];
+export default function MoviePage() {
+  const { id } = useParams();
+  const { isSaved, toggleList, updateProgress } = useApp();
 
-export default function MoviePage(){
-  const params = useParams();
-  const id = params.id;
-  const [movie,setMovie]=useState(null);
-  const [loading,setLoading]=useState(true);
-  const [playerMode,setPlayerMode]=useState('none');
-  const [providerIdx,setProviderIdx]=useState(0);
-  const [trailerSrc,setTrailerSrc]=useState('');
-  const [downloading,setDownloading]=useState(false);
+  const [movie, setMovie] = useState(null);
+  const [watchOptions, setWatchOptions] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [hasLocalMovie, setHasLocalMovie] = useState(false);
+  const [playerOpen, setPlayerOpen] = useState(false);
+  const lastProgressWrite = useRef(0);
 
-  useEffect(()=>{
-    if(!id) return;
-    const key = process.env.NEXT_PUBLIC_TMDB_API_KEY;
-    fetch(`https://api.themoviedb.org/3/movie/${id}?api_key=${key}&append_to_response=videos`)
-      .then(r=>r.json()).then(data=>{ setMovie(data); setLoading(false); }).catch(()=>setLoading(false));
-  },[id]);
+  useEffect(() => {
+    if (!id) return;
+    const controller = new AbortController();
 
-  useEffect(()=>{
-    if(playerMode==='trailer' && movie){
-      const t = movie?.videos?.results?.find(v=>v.site==='YouTube' && (v.type==='Trailer'||v.type==='Teaser'));
-      if(t) setTrailerSrc(`https://www.youtube.com/embed/${t.key}?autoplay=1`);
-    }
-  },[playerMode, movie]);
+    async function loadMovie() {
+      setLoading(true);
+      setError('');
+      const key = process.env.NEXT_PUBLIC_TMDB_API_KEY;
 
-  const handleWatchNow = () => {
-    const url = PROVIDERS[providerIdx].build(id);
-    window.open(url, '_blank');
-  };
-
-  const handleDownload = async () => {
-    setDownloading(true);
-    try{
-      // OPTION 1: If you host your own movies (RECOMMENDED - works 100%)
-      // Put your mp4 in public/videos or R2 bucket, then use this:
-      // const ownVideoUrl = `/videos/${id}.mp4` or `https://your-bucket.r2.dev/${id}.mp4`
-      // const a = document.createElement('a'); a.href = ownVideoUrl; a.download = `${movie.title}.mp4`; a.click();
-      
-      // OPTION 2: For now, try to download from provider via proxy (will open new tab if blocked)
-      // Since providers block direct download, we open download page that has download button
-      // You can replace this with your own download server later
-      
-      // Try direct download via a download API (moviesapi has download option)
-      const downloadUrl = `https://moviesapi.club/movie/${id}`; // This site has download button inside
-      // Alternative: use y2mate-like approach - for now open in new tab where user can use extension
-      window.open(downloadUrl, '_blank');
-      
-      // Show instruction
-      setTimeout(()=>{
-        alert(`Download started in new tab.\n\nIf you host your own mp4 at /videos/${id}.mp4, this button will directly download ${movie.title}.mp4 without new tab.\n\nFor now it opens download page where you can click Download.`);
-        setDownloading(false);
-      }, 800);
-    }catch(e){
-      setDownloading(false);
-      // Fallback: open provider in new tab
-      window.open(PROVIDERS[providerIdx].build(id), '_blank');
-    }
-  };
-
-  const handleRealDownload = () => {
-    // THIS IS THE REAL WORKING DOWNLOAD - for your own hosted files
-    // Example: if you have /public/videos/550.mp4 it will download directly
-    const ownPath = `/videos/${id}.mp4`;
-    // Check if file exists, if not, fallback to provider page
-    fetch(ownPath, { method: 'HEAD' }).then(res=>{
-      if(res.ok){
-        const a = document.createElement('a');
-        a.href = ownPath;
-        a.download = `${movie?.title || id}.mp4`;
-        document.body.appendChild(a);
-        a.click();
-        a.remove();
-      } else {
-        // No own file yet, open download page
-        handleDownload();
+      if (!key) {
+        setError('Movie details are not configured yet. Add NEXT_PUBLIC_TMDB_API_KEY to your deployment environment.');
+        setLoading(false);
+        return;
       }
-    }).catch(()=>handleDownload());
-  };
 
-  if(loading) return <div className="min-h-screen bg-[#050507] grid place-items-center text-white">Loading...</div>;
-  if(!movie) return <div className="min-h-screen bg-[#050507] grid place-items-center text-white">Not found</div>;
+      try {
+        const url = new URL(`https://api.themoviedb.org/3/movie/${encodeURIComponent(id)}`);
+        url.searchParams.set('api_key', key);
+        url.searchParams.set('append_to_response', 'watch/providers');
 
-  const backdrop = movie.backdrop_path ? `${IMG.backdrop}${movie.backdrop_path}` : '';
-  const poster = movie.poster_path ? `${IMG.poster}${movie.poster_path}` : IMG.placeholder;
-  const trailer = movie.videos?.results?.find(v=>v.site==='YouTube');
+        const response = await fetch(url.toString(), { signal: controller.signal });
+        if (!response.ok) throw new Error(response.status === 404 ? 'This title was not found.' : `TMDB returned ${response.status}.`);
+
+        const data = await response.json();
+        setMovie(data);
+        setWatchOptions(data['watch/providers']?.results?.NG || null);
+      } catch (err) {
+        if (err.name !== 'AbortError') setError(err.message || 'Could not load this title. Please try again.');
+      } finally {
+        if (!controller.signal.aborted) setLoading(false);
+      }
+    }
+
+    loadMovie();
+    return () => controller.abort();
+  }, [id]);
+
+  useEffect(() => {
+    if (!id) return;
+    const controller = new AbortController();
+    fetch(`/films/${encodeURIComponent(id)}.mp4`, { method: 'HEAD', signal: controller.signal })
+      .then((response) => setHasLocalMovie(response.ok))
+      .catch(() => setHasLocalMovie(false));
+    return () => controller.abort();
+  }, [id]);
+
+  const freeProviders = [
+    ...(watchOptions?.free || []),
+    ...(watchOptions?.ads || []),
+  ].filter((provider, index, all) =>
+    all.findIndex((item) => item.provider_id === provider.provider_id) === index
+  );
+
+  const watchLink = watchOptions?.link ||
+    `https://www.themoviedb.org/movie/${encodeURIComponent(id)}/watch?locale=NG`;
+
+  const poster = movie?.poster_path
+    ? `${IMG.poster}${movie.poster_path}`
+    : IMG.placeholder;
+  const backdrop = movie?.backdrop_path
+    ? `${IMG.backdrop}${movie.backdrop_path}`
+    : '';
+
+  function saveProgress(event) {
+    const video = event.currentTarget;
+    if (!video.duration || !Number.isFinite(video.duration)) return;
+
+    const now = Date.now();
+    if (now - lastProgressWrite.current < 10000 && video.currentTime < video.duration) return;
+    lastProgressWrite.current = now;
+
+    const percentage = Math.min(100, (video.currentTime / video.duration) * 100);
+    updateProgress(movie.id, percentage, {
+      id: movie.id,
+      title: movie.title,
+      poster_path: movie.poster_path,
+      backdrop_path: movie.backdrop_path,
+      vote_average: movie.vote_average,
+      release_date: movie.release_date,
+    });
+  }
+
+  if (loading) {
+    return <div className="min-h-screen grid place-items-center bg-[#050507] text-white">Loading movie…</div>;
+  }
+
+  if (error || !movie) {
+    return (
+      <div className="min-h-screen bg-[#050507] text-white grid place-items-center p-6">
+        <div className="max-w-lg text-center">
+          <h1 className="text-2xl font-bold mb-3">Unable to load movie</h1>
+          <p className="text-zinc-400">{error || 'Movie details are unavailable.'}</p>
+          <Link href="/" className="inline-block mt-6 rounded-full bg-white text-black px-6 py-3 font-bold">Back home</Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen bg-[#050507] text-white">
       <Navbar />
-      <div className="relative min-h-[80vh] overflow-hidden">
-        {backdrop && <img src={backdrop} alt={movie.title} className="absolute inset-0 w-full h-full object-cover" />}
-        <div className="absolute inset-0 bg-gradient-to-t from-[#050507] via-[#050507]/70 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-r from-[#050507]/90 to-transparent" />
-        <div className="absolute bottom-0 left-0 right-0 p-4 md:p-10 max-w-7xl">
-          <div className="flex gap-6 items-end">
-            <img src={poster} alt="" className="w-28 md:w-48 rounded-xl hidden md:block border border-white/10" />
-            <div className="flex-1">
-              <div className="inline-block px-3 py-1 bg-emerald-500 text-black text-[10px] font-black rounded-full mb-2">v4.4 WORKING DOWNLOAD</div>
-              <h1 className="text-3xl md:text-5xl font-black">{movie.title}</h1>
-              <div className="flex gap-2 text-sm mt-2 text-zinc-300"><span className="text-emerald-400 font-bold">{movie.vote_average?.toFixed(1)} ★</span><span>{movie.release_date?.slice(0,4)}</span></div>
-              <div className="flex flex-wrap gap-3 mt-6">
-                <button onClick={handleWatchNow} className="bg-white text-black px-8 py-4 rounded-full font-black text-[18px] shadow-[0_0_30px_white]">▶ WATCH NOW</button>
-                <button onClick={handleRealDownload} disabled={downloading} className="bg-emerald-400 text-black px-8 py-4 rounded-full font-black text-[16px] hover:bg-emerald-300 disabled:opacity-50 flex items-center gap-2">
-                  {downloading ? '⏳ Preparing...' : '⬇ DOWNLOAD'}
+      <section className="relative min-h-[64vh] overflow-hidden pt-20">
+        {backdrop && <img src={backdrop} alt="" className="absolute inset-0 h-full w-full object-cover opacity-50" />}
+        <div className="absolute inset-0 bg-gradient-to-t from-[#050507] via-[#050507]/70 to-[#050507]/20" />
+        <div className="relative z-10 mx-auto flex min-h-[64vh] max-w-7xl items-end gap-6 px-5 py-12 md:px-10">
+          <img src={poster} alt={movie.title} className="hidden w-44 rounded-xl border border-white/10 shadow-2xl md:block" />
+          <div className="max-w-3xl">
+            <p className="mb-3 text-xs font-bold uppercase tracking-[0.25em] text-violet-300">PHANTOMBOX 4.0 · MOVIE DETAILS</p>
+            <h1 className="text-3xl font-black md:text-5xl">{movie.title}</h1>
+            <div className="mt-3 flex flex-wrap gap-3 text-sm text-zinc-300">
+              <span className="text-emerald-300">{Number(movie.vote_average || 0).toFixed(1)} ★</span>
+              <span>{movie.release_date?.slice(0, 4) || 'Release date unavailable'}</span>
+              {movie.runtime > 0 && <span>{movie.runtime} min</span>}
+            </div>
+            <p className="mt-5 max-w-2xl text-sm leading-7 text-zinc-200">{movie.overview || 'No description is available for this title.'}</p>
+            <div className="mt-7 flex flex-wrap gap-3">
+              {hasLocalMovie ? (
+                <button onClick={() => setPlayerOpen(true)} className="rounded-full bg-violet-400 px-7 py-3 font-black text-black hover:bg-violet-300">
+                  ▶ PLAY FULL MOVIE
                 </button>
-                {trailer && <button onClick={()=>setPlayerMode('trailer')} className="bg-white/10 border border-white/20 text-white px-6 py-4 rounded-full font-bold">▶ Trailer</button>}
-              </div>
-              <div className="flex gap-2 mt-4">
-                {PROVIDERS.map((p,i)=>(
-                  <button key={p.id} onClick={()=>setProviderIdx(i)} className={`text-[11px] px-3 py-1.5 rounded-full border ${i===providerIdx ? 'bg-white text-black font-bold' : 'bg-white/10 text-zinc-300 border-white/10'}`}>{p.name}</button>
-                ))}
-              </div>
-              <p className="text-[11px] text-zinc-400 mt-2">Watch = opens new tab (plays). Download = tries /videos/ID.mp4 first, else opens download page. Put your mp4 in public/videos to make download instant.</p>
+              ) : (
+                <a href={watchLink} target="_blank" rel="noopener noreferrer" className="rounded-full bg-white px-7 py-3 font-black text-black hover:bg-zinc-200">
+                  ▶ FIND WHERE TO WATCH
+                </a>
+              )}
+              <button onClick={() => toggleList(movie)} className="rounded-full border border-white/20 bg-white/10 px-6 py-3 font-bold hover:bg-white/15">
+                {isSaved(movie.id) ? '✓ In My List' : '+ My List'}
+              </button>
             </div>
           </div>
         </div>
-      </div>
+      </section>
 
-      <div className="px-4 md:px-10 py-8 max-w-7xl mx-auto">
-        <p className="text-zinc-200 max-w-3xl">{movie.overview}</p>
-        <div className="mt-6 p-4 bg-zinc-900 border border-white/10 rounded-xl">
-          <h4 className="font-bold text-sm mb-2">How to make Download 100% working:</h4>
-          <p className="text-[12px] text-zinc-400">1. Create folder <code className="bg-white/10 px-1 rounded">public/videos</code> in your project<br/>2. Put movie as <code className="bg-white/10 px-1 rounded">{id}.mp4</code> (e.g. 550.mp4)<br/>3. Redeploy. Then Download button will directly download without new tab.<br/><br/>For now without own files, it opens moviesapi.club which has download button inside player.</p>
-        </div>
-        <Link href="/" className="inline-block mt-6 bg-white text-black px-6 py-3 rounded-full font-bold">← Back Home</Link>
-      </div>
+      <main className="mx-auto grid max-w-7xl gap-6 px-5 py-8 md:grid-cols-[1fr_330px] md:px-10">
+        <section className="rounded-2xl border border-white/10 bg-white/[0.04] p-5">
+          <h2 className="text-lg font-bold">Watch this full movie</h2>
 
-      {playerMode==='trailer' && (
-        <div className="fixed inset-0 z-[9999] bg-black flex flex-col">
-          <div className="flex justify-between px-4 py-3 bg-zinc-900"><span>Trailer</span><button onClick={()=>setPlayerMode('none')} className="w-10 h-10 bg-white text-black rounded-full font-black">×</button></div>
-          <div className="flex-1 relative"><iframe src={trailerSrc} className="absolute inset-0 w-full h-full border-0" allowFullScreen /></div>
+          {hasLocalMovie ? (
+            <p className="mt-2 text-sm text-emerald-300">A licensed movie file is available on this PhantomBox installation. Press Play Full Movie above to stream it here.</p>
+          ) : freeProviders.length > 0 ? (
+            <>
+              <p className="mt-2 text-sm text-zinc-300">TMDB lists these free or ad-supported options for Nigeria. Open the official availability page to choose a provider and play the full film there.</p>
+              <div className="mt-4 flex flex-wrap gap-3">
+                {freeProviders.map((provider) => (
+                  <div key={provider.provider_id} className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/30 px-3 py-2">
+                    {provider.logo_path && <img src={`https://image.tmdb.org/t/p/w92${provider.logo_path}`} alt="" className="h-7 w-7 rounded-md object-cover" />}
+                    <span className="text-sm font-semibold">{provider.provider_name}</span>
+                    <span className="text-[10px] uppercase tracking-wide text-emerald-300">{provider.type === 'ads' ? 'With ads' : 'Free'}</span>
+                  </div>
+                ))}
+              </div>
+              <a href={watchLink} target="_blank" rel="noopener noreferrer" className="mt-5 inline-flex rounded-full bg-emerald-400 px-5 py-3 text-sm font-black text-black hover:bg-emerald-300">
+                OPEN FREE WATCH OPTIONS ↗
+              </a>
+            </>
+          ) : (
+            <>
+              <p className="mt-2 text-sm leading-6 text-zinc-300">
+                No free or ad-supported provider is currently listed for this title in Nigeria. PhantomBox does not have the movie file, and TMDB provides availability information—not a video stream.
+              </p>
+              <a href={watchLink} target="_blank" rel="noopener noreferrer" className="mt-4 inline-flex rounded-full border border-white/20 px-5 py-3 text-sm font-bold hover:bg-white/10">
+                CHECK OFFICIAL AVAILABILITY ↗
+              </a>
+            </>
+          )}
+
+          <div className="mt-6 rounded-xl border border-amber-400/20 bg-amber-400/5 p-4">
+            <h3 className="text-sm font-bold text-amber-200">Before you watch</h3>
+            <p className="mt-1 text-xs leading-5 text-zinc-300">
+              A reputable content blocker from your browser’s official extension store may reduce intrusive pop-ups on unfamiliar websites. Ad-supported services need ads to play, so a blocker can sometimes stop their video player from working. Never install unknown extensions or allow suspicious notifications.
+            </p>
+          </div>
+        </section>
+
+        <aside className="rounded-2xl border border-white/10 bg-white/[0.04] p-5">
+          <h2 className="font-bold">PhantomBox playback</h2>
+          <p className="mt-2 text-sm leading-6 text-zinc-400">
+            Full movies can play inside PhantomBox when you add a video file that you own or are licensed to host at <code className="rounded bg-white/10 px-1">public/films/{id}.mp4</code>.
+          </p>
+          <p className="mt-3 text-xs leading-5 text-zinc-500">
+            Streaming services usually protect their players against embedding. PhantomBox therefore opens their official watch page instead of pretending a trailer or an empty iframe is the movie.
+          </p>
+          <Link href="/" className="mt-6 inline-block text-sm font-bold text-violet-300 hover:text-violet-200">← Back to home</Link>
+        </aside>
+      </main>
+
+      {playerOpen && hasLocalMovie && (
+        <div className="fixed inset-0 z-[100] flex flex-col bg-black">
+          <div className="flex items-center justify-between border-b border-white/10 bg-zinc-950 px-4 py-3">
+            <div className="min-w-0">
+              <p className="truncate text-sm font-bold">{movie.title}</p>
+              <p className="text-[10px] text-zinc-500">PHANTOMBOX 4.0 · LOCAL LICENSED STREAM</p>
+            </div>
+            <button onClick={() => setPlayerOpen(false)} className="ml-4 h-10 w-10 shrink-0 rounded-full bg-white text-xl font-bold text-black" aria-label="Close player">×</button>
+          </div>
+          <div className="flex flex-1 items-center justify-center bg-black p-2 md:p-6">
+            <video
+              key={id}
+              src={`/films/${encodeURIComponent(id)}.mp4`}
+              poster={poster}
+              controls
+              autoPlay
+              playsInline
+              preload="metadata"
+              onTimeUpdate={saveProgress}
+              onEnded={() => updateProgress(movie.id, 100, movie)}
+              className="max-h-full w-full max-w-6xl bg-black"
+            />
+          </div>
         </div>
       )}
 
