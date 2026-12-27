@@ -34,6 +34,7 @@ export default function Navbar({ onSearch, searchValue, genres }){
           <Link href="/upcoming" className={linkClass('/upcoming')}>Upcoming</Link>
           <Link href="/now-playing" className={linkClass('/now-playing')}>Now Playing</Link>
           <Link href="/browse" className={linkClass('/browse')}>Browse</Link>
+          <Link href="/free" className={linkClass('/free')}>Free Cinema</Link>
         </nav>
       </div>
       <div className="flex items-center gap-3 flex-1 justify-end max-w-2xl">
