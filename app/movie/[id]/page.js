@@ -72,8 +72,8 @@ export default function MoviePage() {
   }, [id]);
 
   const freeProviders = [
-    ...(watchOptions?.free || []),
-    ...(watchOptions?.ads || []),
+    ...(watchOptions?.free || []).map((provider) => ({ ...provider, availabilityType: 'free' })),
+    ...(watchOptions?.ads || []).map((provider) => ({ ...provider, availabilityType: 'ads' })),
   ].filter((provider, index, all) =>
     all.findIndex((item) => item.provider_id === provider.provider_id) === index
   );
@@ -172,7 +172,7 @@ export default function MoviePage() {
                   <div key={provider.provider_id} className="flex items-center gap-2 rounded-xl border border-white/10 bg-black/30 px-3 py-2">
                     {provider.logo_path && <img src={`https://image.tmdb.org/t/p/w92${provider.logo_path}`} alt="" className="h-7 w-7 rounded-md object-cover" />}
                     <span className="text-sm font-semibold">{provider.provider_name}</span>
-                    <span className="text-[10px] uppercase tracking-wide text-emerald-300">{provider.type === 'ads' ? 'With ads' : 'Free'}</span>
+                    <span className="text-[10px] uppercase tracking-wide text-emerald-300">{provider.availabilityType === 'ads' ? 'With ads' : 'Free'}</span>
                   </div>
                 ))}
               </div>
