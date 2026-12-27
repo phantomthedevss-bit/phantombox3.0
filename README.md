@@ -18,8 +18,10 @@ PhantomBox is a movie-discovery interface with free-provider discovery and suppo
 2. Create `.env.local` and add your TMDB API key:
 
    ```env
-   NEXT_PUBLIC_TMDB_API_KEY=your_tmdb_api_key
+   TMDB_API_KEY=your_tmdb_api_key
    ```
+
+   The server also accepts an existing `VITE_TMDB_API_KEY` variable. The key is used server-side and is not sent to the browser.
 
 3. Run locally with `npm run dev`, or deploy the repository to Vercel.
 
