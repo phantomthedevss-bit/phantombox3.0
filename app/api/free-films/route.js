@@ -16,9 +16,13 @@ const APPROVED_LICENSES = new Set([
 
 function normalizeLicense(value) {
   if (Array.isArray(value)) value = value[0];
-  return typeof value === 'string'
-    ? value.trim().toLowerCase().replace(/\\/+$/, '')
-    : '';
+  if (typeof value !== 'string') return '';
+
+  let normalized = value.trim().toLowerCase();
+  while (normalized.endsWith('/')) {
+    normalized = normalized.slice(0, -1);
+  }
+  return normalized;
 }
 
 function usableMp4(files = []) {
