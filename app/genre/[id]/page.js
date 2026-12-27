@@ -1,5 +1,5 @@
 
-import { tmdb } from '../../../lib/tmdb';
+import { tmdb } from '../../../lib/tmdb-server';
 import Navbar from '../../../components/Navbar';
 import Footer from '../../../components/Footer';
 import Link from 'next/link';
