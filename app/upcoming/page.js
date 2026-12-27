@@ -1,5 +1,5 @@
 
-import { tmdb } from '../../lib/tmdb';
+import { tmdb } from '../../lib/tmdb-server';
 import MovieCard from '../../components/MovieCard';
 import Navbar from '../../components/Navbar';
 import Footer from '../../components/Footer';
